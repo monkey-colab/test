@@ -1,0 +1,48 @@
+name: gold_qna_to_opensearch
+desc: "Export chunks + embeddings to OpenSearch for RAG."
+stage: gold
+
+sources:
+  - name: qna_chunks
+    type: table
+    table: gold.qna_chunks
+
+targets:
+  - name: opensearch_index
+    type: opensearch
+    mode: upsert
+    index: stack-qna-chunks
+    key_field: chunk_id
+    parent_field: question_id
+
+    # Schema & indexing controls
+    schema:
+      fields:
+        question_id: { type: keyword }
+        chunk_id: { type: keyword }
+        chunk_text: { type: text, analyzer: standard }
+        embedding: { type: knn_vector, dimension: 1536, method: hnsw }
+        metadata.question_title: { type: text, analyzer: english }
+        metadata.answer_id: { type: keyword }
+        metadata.tags: { type: keyword }
+      defaults:
+        text_analyzer: standard
+        vector_method: hnsw
+        vector_dimension: 1536
+
+    transforms:
+      - target: question_id
+        source: qna_chunks.question_id
+      - target: chunk_id
+        source: qna_chunks.chunk_id
+      - target: chunk_text
+        source: qna_chunks.chunk_text
+      - target: embedding
+        source: qna_chunks.embedding
+      - target: metadata
+        source: qna_chunks.metadata
+
+    deletes:
+      - type: sync
+        by_key: chunk_id
+        on_missing_source: delete

@@ -1,0 +1,65 @@
+name: gold_qna_chunk_embedding
+desc: "Chunk question + answer markdown and create embeddings."
+stage: gold
+
+sources:
+  - name: qna
+    type: table
+    table: gold.qna_clean
+    transforms:
+      # Combine Q & A for embedding
+      - target: qna_text
+        op: concat
+        params:
+          fields: [question_title, question_text_md, answer_text_md]
+          separator: "\n\n---\n\n"
+      # Chunking
+      - target: chunks
+        source: qna_text
+        op: chunk_text
+        params:
+          chunk_size: 1000
+          overlap: 200
+        transient: true
+      # Generate embeddings
+      - target: embeddings
+        source: chunks
+        op: embed
+        params:
+          model: text-embedding-3-small
+          provider: openai
+          batch_size: 16
+
+targets:
+  - name: gold_qna_chunks
+    type: table
+    mode: upsert
+    table: gold.qna_chunks
+    key_fields: [question_id, chunk_id]
+
+    transforms:
+      - target: question_id
+        source: qna.question_id
+      - target: chunk_id
+        source: chunks.id
+      - target: chunk_text
+        source: chunks.text
+      - target: embedding
+        source: embeddings.vector
+      - target: chunk_index
+        source: chunks.index
+      - target: metadata
+        op: struct
+        params:
+          fields:
+            - name: question_title
+              source: qna.question_title
+            - name: answer_id
+              source: qna.answer_id
+            - name: tags
+              source: qna.tags
+
+    deletes:
+      # Propagate deletes if fewer chunks exist after re-chunking
+      - type: orphan_cleanup
+        by_parent_field: question_id
